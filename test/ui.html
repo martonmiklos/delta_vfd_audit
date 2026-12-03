@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8"><title>UI test</title></head>
+<body>
+<pre id="result">RUNNING</pre>
+<script type="module">
+// Browser end-to-end test: mocked WebUSB CH340 adapter + simulated Delta drive, real app UI.
+import { SimDrive, FakeTransport } from './simdrive.mjs';
+import { ch341Divisor } from '../js/serial.js';
+
+const out = (m) => { document.getElementById('result').textContent += '\n' + m; };
+const sim = new SimDrive({ unit: 1, baud: 9600, echo: true });
+window.sim = sim;
+
+class MockCH340 {
+  vendorId = 0x1a86; productId = 0x7523; productName = 'USB Serial (sim)'; opened = false;
+  configuration = { interfaces: [{ interfaceNumber: 0, alternates: [{ interfaceClass: 0xff, endpoints: [
+    { endpointNumber: 2, direction: 'in', type: 'bulk', packetSize: 32 },
+    { endpointNumber: 2, direction: 'out', type: 'bulk', packetSize: 32 }] }] }] };
+  constructor() { this.ft = new FakeTransport(sim); this.q = []; this.ft.onData((b) => { this.q.push(b); this.wake?.(); }); }
+  async open() { this.opened = true; } async selectConfiguration() {} async claimInterface() {} async releaseInterface() {} async close() {}
+  async controlTransferIn() { return { status: 'ok', data: new DataView(new Uint8Array([0x31, 0]).buffer) }; }
+  async controlTransferOut(s) {
+    if (s.request === 0x9a && s.value === 0x1312) this.div = s.index;
+    if (s.request === 0x9a && s.value === 0x2518) this.lcr = s.index;
+    return { status: 'ok' };
+  }
+  cfg() {
+    const baudRate = [4800, 9600, 19200, 38400, 57600, 115200].find((b) => (ch341Divisor(b) | 0x80) === this.div);
+    const l = this.lcr;
+    return { baudRate, dataBits: (l & 3) + 5, parity: l & 8 ? (l & 0x10 ? 'even' : 'odd') : 'none', stopBits: l & 4 ? 2 : 1 };
+  }
+  async transferOut(ep, data) { this.ft.cfg = this.cfg(); await this.ft.write(new Uint8Array(data)); return { status: 'ok' }; }
+  async transferIn() {
+    while (!this.q.length) await new Promise((r) => (this.wake = r));
+    const b = this.q.shift();
+    return { status: 'ok', data: new DataView(b.buffer, b.byteOffset, b.byteLength) };
+  }
+}
+const dev = new MockCH340();
+Object.defineProperty(navigator, 'usb', { value: { getDevices: async () => [dev], requestDevice: async () => dev, addEventListener() {} } });
+Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile' });
+try { indexedDB.deleteDatabase('delta-vfd-backup'); localStorage.clear(); } catch {}
+
+const $ = (id) => document.getElementById(id);
+const until = async (fn, ms = 300000) => { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error('timeout waiting'); await new Promise((r) => setTimeout(r, 50)); } };
+
+async function main() {
+  // load the real app page into this document
+  const html = await (await fetch('../index.html')).text();
+  const body = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script type="module"'));
+  document.body.insertAdjacentHTML('afterbegin', body.replace(/(href|src)="(?!http)/g, '$1="../'));
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '../css/app.css'; document.head.appendChild(css);
+  await import('../js/app.js');
+
+  await until(() => !$('btnBackup').disabled);
+  out('connected: ' + $('connSub').textContent);
+  $('inpName').value = 'Teszt szivattyú';
+  $('btnBackup').click();
+  await until(() => document.querySelectorAll('#list .item').length === 1 && !$('btnBackup').disabled);
+  out('backup: ' + document.querySelector('#list .item-meta').textContent);
+
+  // change the drive: different values + write-protect, as if it were a replacement drive
+  let changed = 0;
+  for (const k of sim.regs.keys()) if ((k >> 8) >= 1 && (k >> 8) <= 8 && k % 3 === 0) { sim.regs.set(k, 0); changed++; }
+  sim.regs.set(0x0002, 1);
+  out('changed on drive: ' + changed);
+
+  document.querySelector('#list [data-act="restore"]').click();
+  await until(() => !$('modal').classList.contains('hidden') && $('modalTitle').textContent === 'Visszatöltés');
+  out('dialog: ' + $('modalBody').querySelector('p:nth-of-type(2)').textContent);
+  [...$('modalFoot').querySelectorAll('button')].find((b) => b.classList.contains('primary')).click();
+  await until(() => !$('modal').classList.contains('hidden') && $('modalTitle').textContent === 'Visszatöltés kész');
+  out('result: ' + $('modalBody').textContent.replace(/\s+/g, ' ').trim());
+  out('drive 00.02 after: ' + sim.regs.get(0x0002));
+  out('LOG:\n' + $('log').textContent);
+  document.title = 'DONE';
+}
+main().catch((e) => { out('FAIL ' + e.stack); document.title = 'FAIL'; });
+</script>
+</body></html>

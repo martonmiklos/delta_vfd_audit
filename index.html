@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Delta VFD Konfig</title>
+<meta name="description" content="Delta frekvenciaváltó paraméterek mentése és visszatöltése USB-RS485 adapterrel, telefonról.">
+<meta name="theme-color" content="#0f5fa8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Delta VFD Konfig</div>
+  <button id="btnSettings" class="icon-btn" aria-label="Beállítások">⚙</button>
+</header>
+
+<main>
+  <!-- connection card -->
+  <section class="card" id="connCard">
+    <div class="conn-row">
+      <span id="connDot" class="dot off"></span>
+      <div class="conn-text">
+        <div id="connTitle" class="strong">Nincs adapter csatlakoztatva</div>
+        <div id="connSub" class="muted small">Dugja be az USB-RS485 adaptert (OTG), majd érintse meg a Csatlakozás gombot.</div>
+      </div>
+    </div>
+    <div id="driveInfo" class="drive-info hidden"></div>
+    <div class="row gap">
+      <button id="btnConnect" class="btn primary">Csatlakozás</button>
+      <button id="btnRedetect" class="btn hidden">Újrakeresés</button>
+    </div>
+    <div id="unsupported" class="warn hidden"></div>
+  </section>
+
+  <!-- main actions -->
+  <section class="card">
+    <label class="field">
+      <span class="small muted">Megnevezés (pl. gép / szivattyú neve) – nem kötelező</span>
+      <input id="inpName" type="text" placeholder="pl. Szellőző 2" autocomplete="off">
+    </label>
+    <div class="actions">
+      <button id="btnBackup" class="btn big primary" disabled>⬇ Konfig mentése a hajtásból</button>
+      <button id="btnImport" class="btn big">📂 Mentés betöltése fájlból</button>
+      <input id="fileImport" type="file" accept=".json,application/json" multiple hidden>
+    </div>
+  </section>
+
+  <!-- progress -->
+  <section class="card hidden" id="progressCard">
+    <div class="row between">
+      <div id="progTitle" class="strong">Folyamatban…</div>
+      <button id="btnCancel" class="btn small">Mégse</button>
+    </div>
+    <div class="bar"><div id="progBar"></div></div>
+    <div id="progText" class="muted small mono"></div>
+  </section>
+
+  <!-- library -->
+  <section class="card">
+    <div class="row between">
+      <h2>Mentett konfigok</h2>
+      <button id="btnExportAll" class="btn small">Összes exportálása</button>
+    </div>
+    <div id="list" class="list"></div>
+    <div id="emptyList" class="muted small">Még nincs mentett konfig.</div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Napló</summary>
+      <pre id="log" class="log"></pre>
+    </details>
+  </section>
+</main>
+
+<!-- modal -->
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <div class="row between sheet-head">
+      <h2 id="modalTitle"></h2>
+      <button id="modalClose" class="icon-btn" aria-label="Bezárás">✕</button>
+    </div>
+    <div id="modalBody" class="sheet-body"></div>
+    <div id="modalFoot" class="row gap sheet-foot"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
