@@ -1,53 +1,64 @@
-# Delta VFD Konfig – paraméter mentés / visszatöltés telefonról
+# Delta VFD Konfig – parameter backup / restore from a phone
 
-Telepíthető web-app (PWA) Delta frekvenciaváltók paramétereinek kimentésére és visszatöltésére
-**Android telefon + USB-OTG + USB-RS485 adapter** segítségével, Chrome böngészőből. Nincs szükség külön app-ra.
-Elsődleges cél: **VFD-EL-W** (pl. VFD040EL43W-1), de a többi Delta típuson (VFD-EL, ME300, MS300, C200 …) is
-működnie kell, mert a paraméterlistát a hajtásból olvassa ki, nem beégetett táblázatból.
+An installable web app (PWA) for backing up and restoring the parameters of Delta variable frequency drives
+using an **Android phone + USB-OTG + USB-RS485 adapter**, straight from Chrome. No native app required.
 
-## Hogyan működik
-- **USB elérés:** Androidon a Chrome **WebUSB**-n keresztül éri el az adaptert; a soros driverek JavaScriptben
-  vannak megírva (`js/serial.js`): CH340/CH341, FTDI, CP210x, PL2303, CDC-ACM (CH9102, CH343 stb.).
-  Asztali Chrome/Edge-en a Web Serial API-t használja.
-- **Automatikus keresés:** sorban végigpróbálja a gyári beállítást (9600, 7,N,2 ASCII, cím 1), az utoljára használtat,
-  majd minden sebesség × formátum kombinációt (ASCII és RTU). A megtalált beállítást megjegyzi.
-- **Mentés:** a Pr.GG.nn paraméter a `0xGGnn` regiszteren van. Az első mentéskor letapogatja a 00–14 csoportokat
-  (EL-W-nél egyszerre csak 1 paraméter olvasható), a talált címlistát típuskód+szoftververzió szerint megjegyzi,
-  így a következő mentés gyorsabb. A mentés a telefonon (IndexedDB) tárolódik, és alapból egy `.json` fájl is
-  letöltődik a Letöltések mappába.
-- **Visszatöltés:** ellenőrzi, hogy áll-e a hajtás, összehasonlítja a hajtással, és **csak az eltérő értékeket írja**.
-  Több körben ír (ha pl. egy érték a max. frekvencia miatt elsőre nem fogadható el), a végén visszaolvasva ellenőriz.
-  Típuskód-eltérésre figyelmeztet. Írásvédett hajtásnál (00.02 = 1) felajánlja a feloldást.
-  A kommunikációs beállításokat (09.00 / 09.01 / 09.04) a legvégén írja, utána újra megkeresi a hajtást.
-- **Soha nem írt paraméterek** (beállításokban módosítható): 00.00 típuskód, 00.01 névl. áram, **00.02 reset**
-  (9/10 = gyári alaphelyzet!), 00.06–00.07 verzió, 00.08–00.09 jelszó.
-- **Fájlok:** egy mentés = egy `.json` fájl. Betölthető fájlból (több is egyszerre), megosztható (e-mail, Drive,
-  Messenger… az Android megosztás menüjével), az összes exportálható egy fájlba.
+**Live app:** https://martonmiklos.github.io/delta_vfd_audit/
 
-## Használat (terepen)
-1. Adapter bekötése: RS485 **A(+) → hajtás RS485 +**, **B(−) → RS485 −**, ha van, GND/SG. VFD-EL-W-n az RJ45 aljzat.
-2. Adapter a telefonba OTG-vel, Chrome-ban megnyitni az oldalt (vagy a telepített ikonról).
-3. Első alkalommal: **Csatlakozás** → adapter kiválasztása (engedély). Később ez automatikus: bedugásra csatlakozik,
-   megkeresi a hajtást.
-4. **Konfig mentése** (opcionálisan előtte megnevezés). Kb. 10–30 s.
-5. Visszatöltés: a listában **Visszatöltés** → megmutatja az eltéréseket → **Visszaírás**.
-6. Javasolt utána: hajtás ki-be kapcsolása, majd **Összehasonlítás**.
+Primary target: **VFD-EL-W** (e.g. VFD040EL43W-1). Other Delta series (VFD-EL, ME300, MS300, C200, …) should work
+too, because the parameter list is discovered from the drive itself rather than taken from a hard-coded table.
 
-## Telepítés (hosztolás)
-A WebUSB csak **HTTPS**-en működik, ezért a mappát egy statikus tárhelyre kell feltenni, pl. GitHub Pages
-(repo → Settings → Pages), Netlify, Cloudflare Pages vagy saját HTTPS webszerver. Build nincs, a fájlokat ahogy vannak.
-Telefonon megnyitás után Chrome menü → **Alkalmazás telepítése / Hozzáadás a kezdőképernyőhöz**: ezután offline is működik.
-A `test/` mappát nem kell feltölteni. Fájlok módosítása után az `sw.js`-ben a `VERSION`-t növelni kell.
+The user interface is in Hungarian.
 
-## Tesztek
-- `node test/sim.test.mjs` – Modbus RTU/ASCII, automatikus keresés, teljes mentés/visszatöltés szimulált EL-W hajtáson
-  (RS485 echo-val és anélkül, írásvédelem, paraméter-függőség, kommunikációs beállítás váltás).
-- `test/ui.html` – böngészős végponttól-végpontig teszt szimulált CH340 adapterrel (HTTP szerverről megnyitva).
+## How it works
+- **USB access:** on Android, Chrome reaches the adapter through **WebUSB**; the USB-serial drivers are implemented
+  in JavaScript (`js/serial.js`): CH340/CH341, FTDI, CP210x, PL2303, CDC-ACM (CH9102, CH343, …).
+  On desktop Chrome/Edge the Web Serial API is used instead.
+- **Auto-detection:** first tries the last working settings and the Delta factory default (9600 baud, 7,N,2 ASCII,
+  address 1), then every baud rate × frame format combination (ASCII and RTU).
+  Baud rates tried, in order: 9600, 19200, 38400, 4800, 57600, 115200. The settings found are remembered.
+- **Backup:** parameter Pr.GG.nn is holding register `0xGGnn`. The first backup scans groups 00–14 (the EL-W only
+  allows reading one parameter per request). The discovered address list is cached per identity code + firmware
+  version, so later backups are faster. Backups are stored on the phone (IndexedDB), and by default a `.json` file
+  is also downloaded to the Downloads folder.
+- **Restore:** refuses to write while the drive is running, compares the backup with the drive and **writes only the
+  values that differ**. It writes in up to three passes (e.g. when a value is rejected at first because of the
+  max. frequency) and verifies by reading everything back at the end. It warns on identity code mismatch and offers
+  to unlock a write-protected drive (00.02 = 1). Communication settings (09.00 / 09.01 / 09.04) are written last,
+  after which the drive is located again automatically.
+- **Never written** (configurable in settings): 00.00 identity code, 00.01 rated current, **00.02 parameter reset**
+  (9/10 = factory reset!), 00.06–00.07 versions, 00.08–00.09 password.
+- **Files:** one backup = one `.json` file. Backups can be imported from files (several at once), shared via the
+  Android share sheet (e-mail, Drive, messengers, …), and all of them can be exported into a single bundle file.
 
-## Ismert korlátok / teendők
-- **Valódi hardveren még nem tesztelt.** A protokoll a VFD-EL-W kézikönyv alapján készült; az USB driverek a Linux
-  driverek logikáját követik. Az első éles próbát érdemes egy nem kritikus hajtáson végezni.
-- Az értékek nyers (raw) formában tárolódnak (pl. 60.00 Hz = 6000), paraméternevek nincsenek.
-- Ha a hajtás jelszóval védett, az írás hibát ad – előbb a kezelőn kell feloldani.
-- Ha a WebUSB valamely telefonon nem működik (pl. a gyártó letiltja), a kód változtatás nélkül becsomagolható
-  natív Android app-ba (Capacitor / TWA).
+## Usage (on site)
+1. Wiring: RS485 **A(+) → drive RS485 +**, **B(−) → RS485 −**, plus GND/SG if available. On the VFD-EL-W this is
+   the RJ45 socket.
+2. Plug the adapter into the phone via OTG and open the app in Chrome (or from the installed icon).
+3. First time only: tap **Csatlakozás** (Connect) and pick the adapter (permission prompt). Afterwards this is
+   automatic: the app connects when the adapter is plugged in and searches for the drive.
+4. Tap **Konfig mentése** (Save config), optionally entering a name first. Takes about 10–30 s.
+5. To restore: in the list tap **Visszatöltés** (Restore) → review the differences → **Visszaírás** (Write).
+6. Recommended afterwards: power-cycle the drive, then run **Összehasonlítás** (Compare).
+
+## Deployment
+WebUSB only works over **HTTPS**, so the folder has to be served from a static host such as GitHub Pages
+(this repo: Settings → Pages → branch `main`, folder `/`), Netlify, Cloudflare Pages or any HTTPS web server.
+There is no build step. After opening it on the phone, use Chrome's menu → **Install app / Add to Home screen**;
+it then works offline as well. The `test/` folder does not need to be deployed.
+After changing any file, bump `VERSION` in `sw.js` so installed clients pick up the update.
+
+## Tests
+- `node test/sim.test.mjs` – Modbus RTU/ASCII, auto-detection, full backup/restore against a simulated EL-W drive
+  (with and without RS485 echo, write protection, parameter dependencies, communication settings change).
+- `test/ui.html` – end-to-end browser test with a simulated CH340 adapter (open it from an HTTP server).
+
+## Known limitations / to do
+- **Not yet tested on real hardware.** The protocol follows the VFD-EL-W manual; the USB drivers follow the logic of
+  the Linux kernel drivers. Do the first real test on a non-critical drive.
+- The manual does not state whether parameters written over Modbus are stored in non-volatile memory, hence the
+  power-cycle + compare recommendation above.
+- Values are stored raw (e.g. 60.00 Hz = 6000); there are no parameter names.
+- If the drive is password protected, writes fail – unlock it on the keypad first.
+- If WebUSB does not work on a particular phone, the code can be wrapped into a native Android app
+  (Capacitor / TWA) without changes.
